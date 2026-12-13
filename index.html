@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OKT lot kontrolü</title>
+<meta name="description" content="Fotoğraftaki lot kodunu Tesseract.js ve Gemini ile okuyup biçimini kontrol eden, OK/NOK kararı veren tarayıcı uygulaması. MAK4451 Ödev 5, Senaryo A.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--panel:light-dark(#f3f5f8,#161b23);--line:light-dark(#d7dce4,#2b323d);--ink:light-dark(#101317,#e8ecf1);--mut:light-dark(#5a6372,#9aa4b2);--blue:#0a5cff;--ok:#00a05a;--nok:#e6261f;--amb:#ffb400;--mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+h2{font-size:22px;font-weight:800;margin-bottom:12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--amb);outline-offset:2px}
+input,select,textarea{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);width:100%}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.hint{color:var(--mut);font-size:13px;margin-top:4px}
+.mono{font-family:var(--mono)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:#0b1f4b;color:#fff;padding:26px 0 22px;border-bottom:6px solid var(--blue)}
+header h1{font-size:clamp(30px,5vw,46px);font-weight:800}
+header p{margin:8px 0 0;color:#c9d4ea;max-width:70ch}
+.line{display:flex;gap:0;margin-top:18px;flex-wrap:wrap}
+.line span{display:flex;align-items:center;gap:8px;font-size:14px;color:#dfe6f5;padding:4px 14px 4px 0}
+.line span b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#fff;color:#0b1f4b;font-size:13px}
+</style>
+<header>
+  <div class="wrap">
+    <h1>OKT ile lot kontrolü</h1>
+    <p>Etiket fotoğrafını yükle, okunacak bölgeyi fareyle seç. Uygulama kodu Tesseract.js ile okur, Gemini ile ikinci kez okur, biçimini kontrol eder ve OK / NOK kararı verir.</p>
+    <div class="line">
+      <span><b>1</b>Gri tonlama + kontrast</span>
+      <span><b>2</b>Eşikleme</span>
+      <span><b>3</b>Tesseract OKT</span>
+      <span><b>4</b>Gemini ikinci okuma</span>
+      <span><b>5</b>Biçim + karşılaştırma</span>
+    </div>
+  </div>
+</header>
+
+<style>
+.set{background:var(--panel);border-bottom:1px solid var(--line);padding:18px 0}
+.set summary{cursor:pointer;font-weight:800;font-size:18px;min-height:32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin-top:14px}
+.keyrow{display:flex;gap:8px}
+.keyrow button{flex:none}
+textarea{min-height:76px;font-family:var(--mono);font-size:15px;resize:vertical}
+</style>
+<section class="set">
+  <div class="wrap">
+    <details open>
+      <summary>Ayarlar</summary>
+      <div class="grid">
+        <div>
+          <label for="key">Gemini API anahtarı</label>
+          <div class="keyrow">
+            <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+            <button id="keyShow" type="button">Göster</button>
+          </div>
+          <div class="hint">Anahtar yalnızca bu sekmenin belleğinde tutulur. Koda gömülmez ve hiçbir yere kaydedilmez. Boş bırakılırsa yalnızca Tesseract çalışır.</div>
+        </div>
+        <div>
+          <label for="model">Gemini modeli</label>
+          <input id="model" list="models" value="gemini-2.5-flash" spellcheck="false">
+          <datalist id="models">
+            <option value="gemini-2.5-flash"><option value="gemini-2.5-flash-lite"><option value="gemini-3.5-flash"><option value="gemini-3.1-flash-lite"><option value="gemini-flash-latest">
+          </datalist>
+          <div class="hint">Hız sınırı hatası alırsan listeden başka bir model seç.</div>
+        </div>
+        <div>
+          <label for="pat">Lot biçimi (her satıra bir düzenli ifade)</label>
+          <textarea id="pat" spellcheck="false">LOT-\d{4}[A-Z]\d
+\d{2}[./]\d{2}[./]\d{4}
+\d{2}[./]\d{4}</textarea>
+          <div class="hint">Satırlardan biri tutarsa biçim uygundur. # ile başlayan satır kapalıdır. Örnek: LOT-2412A7, SKT tarihi 26/03/2027 ya da 03/2028.</div>
+        </div>
+        <div>
+          <label for="mode">Karar modu</label>
+          <select id="mode">
+            <option value="dual">Çift doğrulama: iki okuma biçime uymalı ve aynı olmalı</option>
+            <option value="gem">Gemini öncelikli: Tesseract yalnız karşılaştırma için</option>
+            <option value="tess">Yalnız Tesseract (API'siz)</option>
+          </select>
+          <div class="hint">Test tablosu üç modun doğruluğunu da ayrı ayrı hesaplar.</div>
+        </div>
+        <div>
+          <label for="thm">Eşikleme yöntemi</label>
+          <select id="thm">
+            <option value="otsu">Otsu (genel eşik)</option>
+            <option value="adapt">Uyarlamalı (yerel ortalama, gölgeye dayanıklı)</option>
+            <option value="manual">Manuel eşik</option>
+          </select>
+          <div id="thrBox" class="hint" hidden>
+            <label for="thr" style="margin-top:8px">Manuel eşik: <span id="thrV">128</span></label>
+            <input id="thr" type="range" min="0" max="255" value="128" style="padding:0">
+          </div>
+        </div>
+        <div>
+          <label for="tin">Tesseract'a giden görüntü</label>
+          <select id="tin">
+            <option value="bin">Eşiklenmiş (siyah-beyaz)</option>
+            <option value="gray">Gri tonlu (Tesseract kendi eşiklesin)</option>
+          </select>
+          <label for="psm" style="margin-top:10px">Sayfa bölütleme (PSM)</label>
+          <select id="psm">
+            <option value="auto">Otomatik (bölge seçiliyse tek satır, değilse seyrek metin)</option>
+            <option value="7">7 · Tek satır</option>
+            <option value="6">6 · Tek blok</option>
+            <option value="11">11 · Seyrek metin</option>
+          </select>
+        </div>
+        <div>
+          <label>Ön işleme seçenekleri</label>
+          <label style="font-weight:400"><input id="oStr" type="checkbox" checked style="width:auto;min-height:0"> Kontrast germe (%1–%99)</label>
+          <label style="font-weight:400"><input id="oBlur" type="checkbox" checked style="width:auto;min-height:0"> Gürültü için 3×3 yumuşatma</label>
+          <label style="font-weight:400"><input id="oWl" type="checkbox" checked style="width:auto;min-height:0"> Karakter listesi: A–Z 0–9 - : / .</label>
+          <label for="inv" style="margin-top:6px">Ters çevirme</label>
+          <select id="inv"><option value="auto">Otomatik</option><option value="off">Kapalı</option><option value="on">Açık (açık yazı, koyu zemin)</option></select>
+        </div>
+        <div>
+          <label for="wait">Toplu analizde istekler arası bekleme (sn)</label>
+          <input id="wait" type="number" min="0" max="60" value="5">
+          <div class="hint">Gemini ücretsiz katmanında dakikalık istek sınırı var.</div>
+        </div>
+      </div>
+    </details>
+  </div>
+</section>
+
+<style>
+main{padding:22px 0}
+.work{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr)}}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:var(--panel)}
+.drop.over{border-color:var(--blue)}
+.drop p{margin:0;color:var(--mut)}
+.stage{position:relative;margin-top:12px;background:light-dark(#e9edf2,#0a0d12);border-radius:12px;min-height:260px;display:grid;place-items:center;overflow:hidden}
+#view{display:block;max-width:100%;max-height:68vh;touch-action:none;cursor:crosshair}
+.empty{color:var(--mut);padding:40px;text-align:center}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.thumbs{display:flex;gap:8px;overflow-x:auto;margin-top:12px;padding-bottom:6px;scroll-snap-type:x mandatory}
+.thumbs button{flex:none;padding:0;width:92px;height:92px;position:relative;overflow:hidden;scroll-snap-align:start;border-width:2px}
+.thumbs button.on{border-color:var(--blue)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs i{position:absolute;left:4px;top:4px;font-style:normal;font-size:12px;font-weight:800;padding:1px 6px;border-radius:4px;background:#000a;color:#fff}
+.thumbs i.ok{background:var(--ok)}.thumbs i.nok{background:var(--nok)}
+.prog{height:6px;background:var(--line);border-radius:3px;margin-top:10px;overflow:hidden}
+.prog div{height:100%;width:0;background:var(--blue);transition:width .2s}
+#status{font-size:14px;color:var(--mut);margin-top:6px;min-height:22px}
+</style>
+<main>
+  <div class="wrap work">
+    <section>
+      <h2>Fotoğraf</h2>
+      <div class="drop" id="drop">
+        <p>Fotoğrafları buraya sürükle ya da seç. Birden çok dosya seçebilirsin.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="pri" id="pick" type="button">Fotoğraf seç</button>
+          <button id="demo" type="button">Deneme etiketi ekle</button>
+        </div>
+        <input id="file" type="file" accept="image/*" multiple hidden>
+      </div>
+      <div class="stage" id="stage"><canvas id="view" hidden></canvas><div class="empty" id="empty">Henüz fotoğraf yok.</div></div>
+      <div class="hint">Okunacak yazının çevresine fareyle (ya da parmakla) dikdörtgen çiz. Seçim yapmazsan fotoğrafın tamamı okunur.</div>
+      <div class="bar">
+        <button class="pri" id="run" type="button" disabled>Analiz et</button>
+        <button id="runAll" type="button" disabled>Tümünü analiz et</button>
+        <button id="rot" type="button" disabled>Döndür 90°</button>
+        <button id="clrRoi" type="button" disabled>Seçimi temizle</button>
+        <button id="del" type="button" disabled>Fotoğrafı kaldır</button>
+      </div>
+      <div class="prog"><div id="pbar"></div></div>
+      <div id="status" aria-live="polite"></div>
+      <div class="thumbs" id="thumbs"></div>
+    </section>
+
+<style>
+.res{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.verdict{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.verdict b{font:800 44px/1 Figtree,sans-serif;padding:10px 22px;border-radius:10px;color:#fff;background:var(--mut)}
+.verdict b.ok{background:var(--ok)}.verdict b.nok{background:var(--nok)}
+.verdict span{font-weight:600}
+.kv{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px 12px;font-size:15px}
+.kv dt{color:var(--mut)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.code{font-family:var(--mono);font-weight:700;font-size:18px}
+.y{color:var(--ok);font-weight:800}.n{color:var(--nok);font-weight:800}
+.diff{display:inline-grid;grid-auto-flow:column;grid-template-rows:auto auto;gap:2px;font-family:var(--mono);font-size:16px;overflow-x:auto;max-width:100%}
+.diff span{display:grid;place-items:center;min-width:1.4em;padding:2px 3px;border-radius:3px;background:light-dark(#e5e9ef,#222a35)}
+.diff span.x{background:var(--nok);color:#fff}
+.raw{white-space:pre-wrap;font-family:var(--mono);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:4px 0 0;max-height:120px;overflow:auto}
+.expBox{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 7em;gap:10px}
+</style>
+    <section>
+      <h2>Sonuç</h2>
+      <div class="res" id="res"><p class="hint" style="margin:0">Analiz edilen fotoğrafın sonucu burada görünecek.</p></div>
+      <div class="res expBox" id="expBox" hidden>
+        <div>
+          <label for="exp">Beklenen metin (test için)</label>
+          <input id="exp" class="mono" spellcheck="false" placeholder="ör. LOT-2412A7">
+        </div>
+        <div>
+          <label for="expDec">Beklenen</label>
+          <select id="expDec"><option value="">—</option><option>OK</option><option>NOK</option></select>
+        </div>
+        <div class="hint" style="grid-column:1/-1;margin:0">Beklenen karar, yazdığın metnin biçime uyup uymadığına göre otomatik seçilir; istersen değiştirebilirsin.</div>
+      </div>
+    </section>
+  </div>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.steps figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.steps canvas{width:100%;height:auto;display:block;background:#fff;border-radius:6px;image-rendering:auto}
+.steps figcaption{font-size:14px;color:var(--mut);margin-top:8px}
+.steps figcaption b{color:var(--ink)}
+</style>
+  <section class="wrap" style="margin-top:34px">
+    <h2>Ara adımlar</h2>
+    <div class="steps">
+      <figure><canvas id="cCrop" width="300" height="120"></canvas><figcaption><b>1. Seçilen bölge.</b> Ölçeklenmiş renkli kesit; Gemini'ye bu gönderilir.</figcaption></figure>
+      <figure><canvas id="cGray" width="300" height="120"></canvas><figcaption><b>2. Gri ton + kontrast.</b> Y = 0,299R + 0,587G + 0,114B, ardından %1–%99 germe.</figcaption></figure>
+      <figure><canvas id="cHist" width="600" height="240"></canvas><figcaption><b>3. Histogram.</b> <span id="histTxt">Eşik değeri burada gösterilir.</span></figcaption></figure>
+      <figure><canvas id="cBin" width="300" height="120"></canvas><figcaption><b>4. Eşiklenmiş görüntü.</b> Tesseract'ın okuduğu siyah-beyaz görüntü.</figcaption></figure>
+    </div>
+  </section>
+
+<style>
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:middle}
+th{font-size:13px;color:var(--mut);font-weight:600}
+td img{width:52px;height:52px;object-fit:cover;border-radius:6px;display:block}
+td input,td select{min-height:38px;padding:4px 6px;font-size:15px}
+.acc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:14px 0}
+.acc div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.acc b{display:block;font-size:34px;font-weight:800;line-height:1.1}
+.acc div.cur{border-color:var(--blue);box-shadow:inset 4px 0 0 var(--blue)}
+.scroll{overflow-x:auto}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+  <section class="wrap" style="margin-top:34px">
+    <h2>Test ve doğruluk tablosu</h2>
+    <p class="hint" style="margin-top:-6px">"Doğru mu?" için karar beklenenle aynı olmalı. Beklenen OK ise okunan kod da beklenen metinle birebir aynı olmalı.</p>
+    <div class="acc" id="acc"></div>
+    <div class="scroll">
+      <table class="stack" id="tbl">
+        <thead><tr><th>No</th><th>Fotoğraf</th><th>Beklenen metin</th><th>Beklenen</th><th>Tesseract</th><th>Gemini</th><th>Sistem sonucu</th><th>Doğru mu?</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="bar">
+      <button id="copyT" type="button">Tabloyu kopyala (Word'e yapıştır)</button>
+      <button id="csvT" type="button">CSV indir</button>
+    </div>
+  </section>
+
+<style>
+#log{font-family:var(--mono);font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-height:240px;overflow:auto;white-space:pre-wrap;margin:0}
+#log .err{color:var(--nok)}#log .ok{color:var(--ok)}
+</style>
+  <section class="wrap" style="margin-top:34px">
+    <h2>Kayıt</h2>
+    <pre id="log"></pre>
+    <details style="margin-top:14px">
+      <summary style="cursor:pointer;font-weight:600">Gemini'ye gönderilen istem</summary>
+      <pre class="raw" id="promptTxt" style="max-height:none"></pre>
+    </details>
+  </section>
+</main>
+
+<style>
+footer{border-top:1px solid var(--line);padding:18px 0 30px;color:var(--mut);font-size:14px;margin-top:30px}
+</style>
+<footer><div class="wrap">MAK4451 Ödev 5 · Senaryo A (OKT ile lot okuma) · İsmail Kerem Şen · Görüntüler tarayıcıda işlenir. Yalnızca Gemini analizi için seçilen bölge Google'a gönderilir.</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const S={items:[],cur:-1,worker:null,busy:false,uid:0};
+const PROMPT=`You are the optical character verification (OCV) step of a production line.
+Read the lot / batch code or expiry date printed on the label in this image.
+Transcribe it EXACTLY, character by character, as it is printed.
+- Do not correct, complete or guess. Do not make it fit any expected format.
+- If a character is covered, missing or unreadable, write "?" in its place.
+- Carefully distinguish letter O from digit 0, letter I from digit 1, S from 5, B from 8.
+Return only JSON:
+{"code": "<main lot/batch/expiry code exactly as printed>",
+ "all_text": "<all readable text, lines separated by \\n>",
+ "confidence": <number 0..1>,
+ "readable": <true|false>,
+ "note": "<short note in Turkish about any problem: blur, glare, angle, covered character; empty if none>"}`;
+$('#promptTxt').textContent=PROMPT;
+
+/* ---------- küçük yardımcılar ---------- */
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mk=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,w);c.height=Math.max(1,h);return c};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function log(msg,cls){
+  const t=new Date().toLocaleTimeString('tr-TR');
+  const k=$('#key').value.trim();
+  if(k) msg=String(msg).split(k).join('***');
+  const el=document.createElement('span');
+  if(cls) el.className=cls;
+  el.textContent=`[${t}] ${msg}\n`;
+  $('#log').appendChild(el);$('#log').scrollTop=1e9;
+}
+function status(msg,p){$('#status').textContent=msg||'';if(p!=null)$('#pbar').style.width=Math.round(p*100)+'%'}
+
+/* ---------- ayarlar (anahtar hariç) ---------- */
+const SET=['model','pat','mode','thm','thr','tin','psm','inv','wait','oStr','oBlur','oWl'];
+try{const s=JSON.parse(localStorage.getItem('okt-set')||'{}');for(const id of SET){if(s[id]==null)continue;const e=$('#'+id);if(e.type==='checkbox')e.checked=s[id];else e.value=s[id]}}catch(e){}
+function saveSet(){try{const s={};for(const id of SET){const e=$('#'+id);s[id]=e.type==='checkbox'?e.checked:e.value}localStorage.setItem('okt-set',JSON.stringify(s))}catch(e){}}
+function opts(){return{pat:$('#pat').value,mode:$('#mode').value,thm:$('#thm').value,thr:+$('#thr').value,tin:$('#tin').value,psm:$('#psm').value,inv:$('#inv').value,str:$('#oStr').checked,blur:$('#oBlur').checked,wl:$('#oWl').checked,wait:+$('#wait').value||0,model:$('#model').value.trim()}}
+function syncThr(){$('#thrBox').hidden=$('#thm').value!=='manual';$('#thrV').textContent=$('#thr').value}
+syncThr();
+
+/* ---------- biçim kontrolü ---------- */
+function patterns(){
+  return $('#pat').value.split('\n').map(s=>s.trim()).filter(s=>s&&!s.startsWith('#')).map(p=>{try{return{p,re:new RegExp('(?<![A-Z0-9])(?:'+p+')(?![A-Z0-9])','i')}}catch(e){return{p,bad:e.message}}});
+}
+// okunan metni normalleştir: büyük harf, tire çeşitleri, ayraç çevresindeki boşluklar
+const tidy=s=>String(s||'').toUpperCase().replace(/[‐-―−]/g,'-').replace(/[ \t]*([-:/.])[ \t]*/g,'$1').replace(/[ \t]+/g,' ').trim();
+const flat=s=>tidy(s).replace(/\s+/g,'');
+function findCode(text){
+  const ps=patterns();
+  for(const line of tidy(text).split(/\n+/)){
+    for(const x of ps){if(x.bad)continue;const m=line.match(x.re);if(m)return{code:m[0].toUpperCase(),pat:x.p}}
+  }
+  return null;
+}
+
+/* ---------- Levenshtein + hizalama ---------- */
+function align(a,b){
+  const n=a.length,m=b.length,D=[];
+  for(let i=0;i<=n;i++){D.push(new Uint16Array(m+1));D[i][0]=i}
+  for(let j=0;j<=m;j++)D[0][j]=j;
+  for(let i=1;i<=n;i++)for(let j=1;j<=m;j++)D[i][j]=Math.min(D[i-1][j]+1,D[i][j-1]+1,D[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  const pairs=[];let i=n,j=m;
+  while(i>0||j>0){
+    if(i>0&&j>0&&D[i][j]===D[i-1][j-1]+(a[i-1]===b[j-1]?0:1)){pairs.push([a[i-1],b[j-1]]);i--;j--}
+    else if(i>0&&D[i][j]===D[i-1][j]+1){pairs.push([a[i-1],'']);i--}
+    else{pairs.push(['',b[j-1]]);j--}
+  }
+  return{dist:D[n][m],pairs:pairs.reverse(),sim:Math.max(n,m)?1-D[n][m]/Math.max(n,m):1};
+}
+// Tesseract metninde hedefe en yakın satır / kelime dizisi
+function closest(text,target){
+  const t=flat(target);if(!t)return'';
+  let best='',bd=1e9;
+  for(const line of tidy(text).split(/\n+/)){
+    const ws=line.split(' ');
+    for(let i=0;i<ws.length;i++)for(let k=i;k<Math.min(ws.length,i+4);k++){
+      const c=ws.slice(i,k+1).join('');const d=align(c,t).dist;if(d<bd){bd=d;best=c}
+    }
+  }
+  return best;
+}
+
+/* ---------- görüntü yükleme ---------- */
+async function addFile(f){
+  if(!f.type.startsWith('image/')){log(`${f.name}: görüntü dosyası değil, atlandı.`,'err');return}
+  let src;
+  try{src=await createImageBitmap(f,{imageOrientation:'from-image'})}
+  catch(e){
+    try{src=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=URL.createObjectURL(f)})}
+    catch(e2){log(`${f.name} açılamadı. iPhone HEIC dosyasıysa JPEG olarak kaydedip yükle.`,'err');return}
+  }
+  addCanvas(src,f.name);
+}
+function addCanvas(src,name){
+  const W=src.width,H=src.height,sc=Math.min(1,2000/Math.max(W,H));
+  const c=mk(Math.round(W*sc),Math.round(H*sc));const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,c.width,c.height);
+  if(src.close)src.close();
+  const ts=140/Math.max(c.width,c.height),t=mk(Math.round(c.width*ts),Math.round(c.height*ts));t.getContext('2d').drawImage(c,0,0,t.width,t.height);
+  S.items.push({id:++S.uid,name,img:c,thumb:t.toDataURL('image/jpeg',.75),roi:null,exp:'',expDec:'',expMan:false,res:null});
+  log(`${name} yüklendi (${W}×${H} px, işleme için ${c.width}×${c.height}).`);
+}
+async function addFiles(list){
+  const fs=[...list];if(!fs.length)return;
+  for(const f of fs)await addFile(f);
+  select(S.items.length-1);
+}
+function demoLabel(){
+  const n=S.items.filter(x=>x.name.startsWith('deneme')).length;
+  const codes=['LOT-2412A7','LOT-241A7','LOT-2503B2'];const code=codes[n%codes.length];
+  const c=mk(1000,420),g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,1000,420);gr.addColorStop(0,'#fbfaf6');gr.addColorStop(1,'#d9d6cc');g.fillStyle=gr;g.fillRect(0,0,1000,420);
+  g.strokeStyle='#888';g.lineWidth=4;g.strokeRect(40,40,920,340);
+  g.fillStyle='#1a1a1a';g.font='bold 92px Consolas, "DejaVu Sans Mono", monospace';g.fillText(code,110,240);
+  addCanvas(c,`deneme_etiket_${n+1}.png`);select(S.items.length-1);
+}
+
+/* ---------- görünüm ve bölge seçimi ---------- */
+const view=$('#view');
+function cur(){return S.items[S.cur]}
+function drawView(){
+  const it=cur();
+  view.hidden=!it;$('#empty').hidden=!!it;
+  for(const id of['#run','#rot','#clrRoi','#del'])$(id).disabled=!it||S.busy;
+  $('#runAll').disabled=!S.items.length||S.busy;
+  $('#expBox').hidden=!it;
+  if(!it)return;
+  view.width=it.img.width;view.height=it.img.height;
+  const g=view.getContext('2d');g.drawImage(it.img,0,0);
+  const r=it.roi;
+  if(r){
+    g.fillStyle='rgba(0,0,0,.45)';
+    g.fillRect(0,0,view.width,r.y);g.fillRect(0,r.y+r.h,view.width,view.height-r.y-r.h);
+    g.fillRect(0,r.y,r.x,r.h);g.fillRect(r.x+r.w,r.y,view.width-r.x-r.w,r.h);
+    g.strokeStyle='#ffb400';g.lineWidth=Math.max(3,view.width/300);g.strokeRect(r.x,r.y,r.w,r.h);
+  }
+}
+function pt(e){const b=view.getBoundingClientRect();return{x:Math.max(0,Math.min(view.width,(e.clientX-b.left)*view.width/b.width)),y:Math.max(0,Math.min(view.height,(e.clientY-b.top)*view.height/b.height))}}
+let drag=null;
+view.addEventListener('pointerdown',e=>{if(!cur()||S.busy)return;drag=pt(e);view.setPointerCapture(e.pointerId)});
+view.addEventListener('pointermove',e=>{if(!drag)return;const p=pt(e);cur().roi={x:Math.round(Math.min(p.x,drag.x)),y:Math.round(Math.min(p.y,drag.y)),w:Math.round(Math.abs(p.x-drag.x)),h:Math.round(Math.abs(p.y-drag.y))};drawView()});
+view.addEventListener('pointerup',()=>{if(!drag)return;drag=null;const r=cur().roi;if(r&&(r.w<12||r.h<8))cur().roi=null;drawView();if(cur().roi)log(`${cur().name}: bölge seçildi (${r.w}×${r.h} px).`)});
+
+function select(i){
+  S.cur=i;const it=cur();
+  drawView();renderThumbs();
+  if(it){$('#exp').value=it.exp;$('#expDec').value=it.expDec;renderResult();if(it.res&&it.res.pre)showSteps(it.res.pre);}
+  else{$('#res').innerHTML='<p class="hint" style="margin:0">Analiz edilen fotoğrafın sonucu burada görünecek.</p>'}
+}
+
+/* ---------- ön işleme ---------- */
+function crop(it){
+  const r=it.roi||{x:0,y:0,w:it.img.width,h:it.img.height};
+  const sc=Math.min(4,1600/Math.max(r.w,r.h));
+  const c=mk(Math.round(r.w*sc),Math.round(r.h*sc)),g=c.getContext('2d');
+  g.imageSmoothingQuality='high';g.drawImage(it.img,r.x,r.y,r.w,r.h,0,0,c.width,c.height);
+  return{c,sc};
+}
+function otsu(h,n){
+  let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+  let sB=0,wB=0,best=0,thr=127;
+  for(let t=0;t<256;t++){wB+=h[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*h[t];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)**2;if(v>best){best=v;thr=t}}
+  return thr;
+}
+function histOf(g){const h=new Uint32Array(256);for(let i=0;i<g.length;i++)h[g[i]]++;return h}
+function toCanvas(a,w,h){const c=mk(w,h),g=c.getContext('2d'),im=g.createImageData(w,h),d=im.data;for(let i=0,j=0;i<a.length;i++,j+=4){d[j]=d[j+1]=d[j+2]=a[i];d[j+3]=255}g.putImageData(im,0,0);return c}
+function preprocess(src,o){
+  const w=src.width,h=src.height,n=w*h,d=src.getContext('2d').getImageData(0,0,w,h).data;
+  let g=new Uint8ClampedArray(n);
+  for(let i=0,j=0;i<n;i++,j+=4)g[i]=(77*d[j]+150*d[j+1]+29*d[j+2])>>8;
+  if(o.blur){ // 3x3 [1 2 1] gauss
+    const t=new Uint8ClampedArray(n),u=new Uint8ClampedArray(n);
+    for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){const a=g[r+Math.max(0,x-1)],b=g[r+x],c=g[r+Math.min(w-1,x+1)];t[r+x]=(a+2*b+c+2)>>2}}
+    for(let y=0;y<h;y++){const r0=Math.max(0,y-1)*w,r1=y*w,r2=Math.min(h-1,y+1)*w;for(let x=0;x<w;x++)u[r1+x]=(t[r0+x]+2*t[r1+x]+t[r2+x]+2)>>2}
+    g=u;
+  }
+  let hist=histOf(g),lo=0,hi=255;
+  if(o.str){
+    let c=0;for(lo=0;lo<255;lo++){c+=hist[lo];if(c>n*.01)break}
+    c=0;for(hi=255;hi>0;hi--){c+=hist[hi];if(c>n*.01)break}
+    if(hi>lo+10){const lut=new Uint8ClampedArray(256);for(let v=0;v<256;v++)lut[v]=(v-lo)*255/(hi-lo);for(let i=0;i<n;i++)g[i]=lut[g[i]];hist=histOf(g)}
+  }
+  let mean=0;for(let v=0;v<256;v++)mean+=v*hist[v];mean/=n;
+  let inv=o.inv==='on'||(o.inv==='auto'&&o.thm==='adapt'&&mean<100);
+  if(inv){for(let i=0;i<n;i++)g[i]=255-g[i];hist=histOf(g)}
+  const bin=new Uint8ClampedArray(n);let thr=null,win=null;
+  if(o.thm==='adapt'){
+    win=Math.max(15,Math.min(151,Math.round(Math.max(w,h)/25)))|1;const r=win>>1,C=12,W=w+1;
+    const I=new Float64Array(W*(h+1));
+    for(let y=1;y<=h;y++){let s=0;for(let x=1;x<=w;x++){s+=g[(y-1)*w+x-1];I[y*W+x]=I[(y-1)*W+x]+s}}
+    for(let y=0;y<h;y++){const y0=Math.max(0,y-r),y1=Math.min(h,y+r+1);for(let x=0;x<w;x++){const x0=Math.max(0,x-r),x1=Math.min(w,x+r+1);const m=(I[y1*W+x1]-I[y0*W+x1]-I[y1*W+x0]+I[y0*W+x0])/((x1-x0)*(y1-y0));bin[y*w+x]=g[y*w+x]<m-C?0:255}}
+  }else{
+    thr=o.thm==='manual'?o.thr:otsu(hist,n);
+    for(let i=0;i<n;i++)bin[i]=g[i]>thr?255:0;
+    if(o.inv==='auto'){let k=0;for(let i=0;i<n;i++)if(!bin[i])k++;if(k>n*.55){for(let i=0;i<n;i++)bin[i]=255-bin[i];inv=true}}
+  }
+  let black=0;for(let i=0;i<n;i++)if(!bin[i])black++;
+  return{gray:toCanvas(g,w,h),bin:toCanvas(bin,w,h),hist,thr,win,inv,lo,hi,w,h,black:black/n};
+}
+function fit(dst,src){dst.width=Math.min(900,src.width);dst.height=Math.round(src.height*dst.width/src.width);const g=dst.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,dst.width,dst.height)}
+function showSteps(p){
+  fit($('#cCrop'),p.crop);fit($('#cGray'),p.gray);fit($('#cBin'),p.bin);
+  const c=$('#cHist'),g=c.getContext('2d'),W=c.width,H=c.height;g.clearRect(0,0,W,H);
+  g.fillStyle='#ffffff';g.fillRect(0,0,W,H);
+  let mx=0;for(let v=0;v<256;v++)mx=Math.max(mx,p.hist[v]);
+  g.fillStyle='#0b1f4b';for(let v=0;v<256;v++){const bh=Math.sqrt(p.hist[v]/mx)*(H-24);g.fillRect(v*W/256,H-12-bh,Math.ceil(W/256),bh)}
+  if(p.thr!=null){const x=p.thr*W/256;g.fillStyle='#e6261f';g.fillRect(x-1.5,0,3,H-12)}
+  g.fillStyle='#5a6372';g.font='14px Figtree,sans-serif';g.fillText('0',2,H-1);g.fillText('255',W-26,H-1);
+  $('#histTxt').textContent=p.thr!=null?`${p.thm==='manual'?'Manuel':'Otsu'} eşiği T = ${p.thr} (kırmızı çizgi). Dikey eksen karekök ölçekli. Siyah piksel oranı %${(p.black*100).toFixed(1)}${p.inv?', ters çevrildi':''}.`:`Uyarlamalı eşik: ${p.win}×${p.win} pencere ortalaması − 12. Siyah piksel oranı %${(p.black*100).toFixed(1)}${p.inv?', ters çevrildi':''}.`;
+}
+
+/* ---------- Tesseract ---------- */
+async function worker(){
+  if(S.worker)return S.worker;
+  if(!window.Tesseract)throw new Error('Tesseract.js kütüphanesi yüklenemedi (internet bağlantısını kontrol et).');
+  log('Tesseract.js hazırlanıyor. İlk seferde dil verisi indirilir (~10 MB).');
+  S.worker=await Tesseract.createWorker('eng',1,{logger:m=>{if(m.status==='recognizing text')status('Tesseract okuyor…',m.progress);else if(m.progress!=null)status('Tesseract: '+m.status,m.progress)}});
+  log('Tesseract hazır.','ok');
+  return S.worker;
+}
+// Otomatik modda birkaç sayfa bölütleme modu sırayla denenir; biçime uyan ilk okuma alınır,
+// hiçbiri uymazsa en yüksek güvenli boş olmayan okuma döner.
+async function runTess(img,o,hasRoi){
+  const w=await worker();
+  const list=o.psm==='auto'?(hasRoi?['7','6','11']:['11','6','3']):[o.psm];
+  const t0=performance.now();let best=null;const tried=[];
+  for(const psm of list){
+    await w.setParameters({tessedit_pageseg_mode:psm,tessedit_char_whitelist:o.wl?'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/. ':'',preserve_interword_spaces:'1'});
+    const {data}=await w.recognize(img);
+    const r={text:(data.text||'').trim(),conf:Math.round(data.confidence||0),psm};
+    tried.push(psm);
+    if(findCode(r.text)){best=r;break}
+    if(r.text&&(!best||!best.text||r.conf>best.conf))best=r;
+    if(!best)best=r;
+  }
+  return{...best,ms:Math.round(performance.now()-t0),tried:tried.join('→')};
+}
+
+/* ---------- Gemini ---------- */
+async function runGem(cropC,o){
+  const key=$('#key').value.trim();
+  if(!key)return{skip:true,err:'API anahtarı girilmedi'};
+  const sc=Math.min(1,1280/Math.max(cropC.width,cropC.height)),c=mk(Math.round(cropC.width*sc),Math.round(cropC.height*sc));
+  c.getContext('2d').drawImage(cropC,0,0,c.width,c.height);
+  const b64=c.toDataURL('image/jpeg',.88).split(',')[1];
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),60000);
+  const t0=performance.now();
+  try{
+    const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(o.model)}:generateContent`,{
+      method:'POST',signal:ctl.signal,
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:b64}}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})
+    });
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){
+      let m=(j.error&&j.error.message)||('HTTP '+r.status);
+      if(r.status===429)m='Hız/kota sınırı (429). Biraz bekle, bekleme süresini artır ya da başka model seç. '+m;
+      if(r.status===404)m='Model bulunamadı (404). Model adını değiştir. '+m;
+      if(r.status===400&&/API key/i.test(m))m='API anahtarı geçersiz. '+m;
+      return{err:m,ms:Math.round(performance.now()-t0)};
+    }
+    const parts=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts)||[];
+    const txt=parts.filter(p=>!p.thought).map(p=>p.text||'').join('').trim();
+    let x;try{x=JSON.parse(txt.replace(/^```(?:json)?/i,'').replace(/```$/,'').trim())}catch(e){x={code:txt,all_text:txt,confidence:null,note:'Yanıt JSON değildi'}}
+    return{code:String(x.code??'').trim(),all:String(x.all_text??''),conf:typeof x.confidence==='number'?Math.round(x.confidence*100):null,readable:x.readable!==false,note:String(x.note??''),raw:txt,ms:Math.round(performance.now()-t0)};
+  }catch(e){return{err:e.name==='AbortError'?'Zaman aşımı (60 sn)':'Bağlantı hatası: '+e.message,ms:Math.round(performance.now()-t0)}}
+  finally{clearTimeout(tm)}
+}
+
+/* ---------- karar ---------- */
+function evaluate(it){
+  const r=it.res;if(!r)return null;
+  const tm=findCode(r.tess.text);
+  const g=r.gem,gOK=g&&!g.err&&!g.skip;
+  const gm=gOK?findCode(g.code||g.all):null;
+  const gCode=gOK?(gm?gm.code:flat(g.code)):'';
+  const tCode=tm?tm.code:(gCode?closest(r.tess.text,gCode):'');
+  const cmp=(tCode&&gCode)?align(flat(tCode),flat(gCode)):null;
+  const tess=tm?{d:'OK',why:'Tesseract okuması biçime uygun',code:tm.code}:{d:'NOK',why:'Tesseract okuması biçime uymuyor',code:tCode};
+  let gem,dual;
+  if(!gOK){
+    gem={...tess,why:'Gemini sonucu yok, Tesseract kullanıldı: '+tess.why};
+    dual={...tess,why:'Gemini sonucu yok, yalnız Tesseract: '+tess.why};
+  }else{
+    gem=gm?{d:'OK',why:'Gemini okuması biçime uygun',code:gm.code}:{d:'NOK',why:'Gemini okuması biçime uymuyor',code:gCode};
+    if(!tm&&!gm)dual={d:'NOK',why:'İki okuma da biçime uymuyor',code:gCode||tCode};
+    else if(!gm)dual={d:'NOK',why:'Gemini okuması biçime uymuyor',code:gCode};
+    else if(!tm)dual={d:'NOK',why:'Tesseract okuması biçime uymuyor (Gemini uygun buldu)',code:gm.code};
+    else if(flat(tm.code)!==flat(gm.code))dual={d:'NOK',why:'İki okuma biçime uygun ama birbirini tutmuyor',code:gm.code};
+    else dual={d:'OK',why:'İki okuma aynı ve biçime uygun',code:tm.code};
+  }
+  return{tm,gm,gOK,gCode,tCode,cmp,modes:{tess,gem,dual}};
+}
+function correct(it,dec){
+  if(!it.expDec||!dec)return null;
+  if(dec.d!==it.expDec)return false;
+  if(it.expDec==='OK'&&it.exp.trim())return flat(dec.code)===flat(findCode(it.exp)?findCode(it.exp).code:it.exp);
+  return true;
+}
+const MODE_NAME={dual:'Çift doğrulama',gem:'Gemini öncelikli',tess:'Yalnız Tesseract'};
+
+/* ---------- sonuç paneli ---------- */
+function diffHTML(cmp){
+  if(!cmp)return'<span class="hint">Karşılaştırılacak iki okuma yok.</span>';
+  return'<div class="diff">'+cmp.pairs.map(([a,b])=>`<span class="${a===b?'':'x'}">${esc(a||'·')}</span><span class="${a===b?'':'x'}">${esc(b||'·')}</span>`).join('')+'</div>';
+}
+function renderResult(){
+  const it=cur(),box=$('#res');
+  if(!it||!it.res){box.innerHTML=`<p class="hint" style="margin:0">${it?esc(it.name)+' henüz analiz edilmedi. Bölge seçip "Analiz et"e bas.':'Analiz edilen fotoğrafın sonucu burada görünecek.'}</p>`;return}
+  const r=it.res,e=evaluate(it),mode=$('#mode').value,dec=e.modes[mode],ok=correct(it,dec);
+  const g=r.gem;
+  const gemRow=g.skip?'<span class="hint">Çalıştırılmadı (API anahtarı yok)</span>':g.err?`<span class="n">Hata:</span> ${esc(g.err)}`:
+    `<span class="code">${esc(g.code||'—')}</span> · güven ${g.conf!=null?'%'+g.conf:'—'} · ${g.ms} ms<br>Biçim: ${e.gm?'<span class="y">uygun ✓</span>':'<span class="n">uygun değil ✗</span>'}${g.note?'<br><span class="hint">Not: '+esc(g.note)+'</span>':''}`;
+  box.innerHTML=`
+    <div class="verdict"><b class="${dec.d==='OK'?'ok':'nok'}">${dec.d}</b><span>${esc(dec.why)}<br><span class="hint">${MODE_NAME[mode]} modu · ${esc(it.name)}</span></span></div>
+    <dl class="kv">
+      <dt>Okunan kod</dt><dd class="code">${esc(dec.code||'—')}</dd>
+      <dt>Tesseract</dt><dd><span class="code">${esc(e.tm?e.tm.code:(e.tCode||'—'))}</span> · güven %${r.tess.conf} · ${r.tess.ms} ms · PSM ${r.tess.psm}${r.tess.tried&&r.tess.tried.includes('→')?' (denenen: '+r.tess.tried+')':''}<br>Biçim: ${e.tm?'<span class="y">uygun ✓</span>':'<span class="n">uygun değil ✗</span>'}<div class="raw">${esc(r.tess.text||'(boş)')}</div></dd>
+      <dt>Gemini</dt><dd>${gemRow}</dd>
+      <dt>Benzerlik</dt><dd>${e.cmp?`<b>%${Math.round(e.cmp.sim*100)}</b> · ${e.cmp.dist} karakter farkı (Levenshtein)`:'—'}</dd>
+      <dt>Karakter farkı</dt><dd>${diffHTML(e.cmp)}<div class="hint">Üst satır Tesseract, alt satır Gemini. Kırmızı hücreler farklı.</div></dd>
+      <dt>Beklenen</dt><dd>${it.expDec?`${esc(it.exp||'')} → ${it.expDec} · Sistem ${ok?'<span class="y">doğru ✓</span>':'<span class="n">yanlış ✗</span>'}`:'<span class="hint">Aşağıya beklenen metni yaz</span>'}</dd>
+    </dl>`;
+}
+
+/* ---------- analiz ---------- */
+async function analyze(it){
+  const o=opts();
+  const {c}=crop(it);
+  const pre=preprocess(c,{...o});pre.crop=c;pre.thm=o.thm;
+  showSteps(pre);
+  status('Tesseract okuyor…',0);
+  let tess;
+  try{tess=await runTess(o.tin==='gray'?pre.gray:pre.bin,o,!!it.roi)}
+  catch(e){tess={text:'',conf:0,ms:0,psm:'-',err:e.message};log(`${it.name}: Tesseract hatası: ${e.message}`,'err')}
+  log(`${it.name}: Tesseract → "${tess.text.replace(/\n/g,' | ')}" (güven %${tess.conf}, ${tess.ms} ms)`);
+  status('Gemini okuyor…',1);
+  const gem=await runGem(c,o);
+  if(gem.skip)log(`${it.name}: Gemini atlandı (anahtar yok).`);
+  else if(gem.err)log(`${it.name}: Gemini hatası: ${gem.err}`,'err');
+  else log(`${it.name}: Gemini → "${gem.code}" (güven ${gem.conf!=null?'%'+gem.conf:'—'}, ${gem.ms} ms)`);
+  it.res={tess,gem,pre,model:o.model,at:new Date()};
+  const e=evaluate(it),d=e.modes[o.mode];
+  log(`${it.name}: KARAR ${d.d} (${d.why})`,d.d==='OK'?'ok':'err');
+  status('Bitti.',1);
+}
+async function guard(fn){
+  if(S.busy)return;S.busy=true;drawView();
+  try{await fn()}catch(e){log('Beklenmeyen hata: '+e.message,'err');console.error(e)}
+  S.busy=false;drawView();renderThumbs();renderResult();renderTable();
+}
+$('#run').onclick=()=>guard(async()=>{await analyze(cur())});
+$('#runAll').onclick=()=>guard(async()=>{
+  const o=opts();
+  for(let i=0;i<S.items.length;i++){
+    select(i);S.busy=true;drawView();
+    log(`--- ${i+1}/${S.items.length}: ${S.items[i].name}`);
+    await analyze(S.items[i]);
+    renderThumbs();renderTable();
+    if(i<S.items.length-1&&$('#key').value.trim()&&o.wait>0){status(`Sonraki fotoğraf için ${o.wait} sn bekleniyor…`);await sleep(o.wait*1000)}
+  }
+  log('Toplu analiz tamamlandı.','ok');
+});
+$('#clrRoi').onclick=()=>{if(cur()){cur().roi=null;drawView()}};
+// saat yönünde 90° döndürme (ters ya da yan çekilmiş fotoğraflar için)
+$('#rot').onclick=()=>{
+  const it=cur();if(!it||S.busy)return;
+  const s=it.img,c=mk(s.height,s.width),g=c.getContext('2d');
+  g.translate(c.width,0);g.rotate(Math.PI/2);g.drawImage(s,0,0);
+  it.img=c;it.roi=null;it.res=null;it.rot=((it.rot||0)+90)%360;
+  const ts=140/Math.max(c.width,c.height),t=mk(Math.round(c.width*ts),Math.round(c.height*ts));t.getContext('2d').drawImage(c,0,0,t.width,t.height);it.thumb=t.toDataURL('image/jpeg',.75);
+  log(`${it.name}: ${it.rot}° döndürüldü.`);drawView();renderThumbs();renderResult();renderTable();
+};
+$('#del').onclick=()=>{if(!cur())return;log(`${cur().name} kaldırıldı.`);S.items.splice(S.cur,1);select(Math.min(S.cur,S.items.length-1));renderTable()};
+
+/* ---------- küçük resimler ---------- */
+function renderThumbs(){
+  const m=$('#mode').value;
+  $('#thumbs').innerHTML=S.items.map((it,i)=>{const e=evaluate(it),d=e&&e.modes[m];return`<button type="button" data-i="${i}" class="${i===S.cur?'on':''}" title="${esc(it.name)}"><img src="${it.thumb}" alt="${esc(it.name)}"><i class="${d?(d.d==='OK'?'ok':'nok'):''}">${i+1}${d?' '+d.d:''}</i></button>`}).join('');
+}
+$('#thumbs').onclick=e=>{const b=e.target.closest('button');if(b&&!S.busy)select(+b.dataset.i)};
+
+/* ---------- beklenen ---------- */
+function setExp(it,v){it.exp=v;if(!it.expMan)it.expDec=v.trim()?(findCode(v)?'OK':'NOK'):''}
+$('#exp').addEventListener('input',()=>{const it=cur();if(!it)return;setExp(it,$('#exp').value);$('#expDec').value=it.expDec;renderResult();renderTable()});
+$('#expDec').addEventListener('change',()=>{const it=cur();if(!it)return;it.expDec=$('#expDec').value;it.expMan=!!it.expDec;renderResult();renderTable()});
+
+/* ---------- test tablosu ---------- */
+function rows(){
+  const m=$('#mode').value;
+  return S.items.map((it,i)=>{const e=evaluate(it),d=e&&e.modes[m],ok=correct(it,d);
+    return{i,it,e,d,ok,tess:e?(e.tm?e.tm.code:(e.tCode||flat(it.res.tess.text).slice(0,24)||'(boş)')):'',gem:e?(e.gOK?(e.gCode||'(boş)'):(it.res.gem.skip?'(yok)':'(hata)')):''}});
+}
+function renderTable(){
+  const m=$('#mode').value,R=rows();
+  $('#tbl tbody').innerHTML=R.map(r=>`<tr data-i="${r.i}">
+    <td>${r.i+1}</td>
+    <td><div style="display:flex;gap:8px;align-items:center"><img src="${r.it.thumb}" alt=""><span style="font-size:13px;overflow-wrap:anywhere">${esc(r.it.name)}</span></div></td>
+    <td><input class="mono" data-k="exp" value="${esc(r.it.exp)}" placeholder="LOT-2412A7" spellcheck="false" aria-label="Beklenen metin ${r.i+1}"></td>
+    <td><select data-k="dec" aria-label="Beklenen karar ${r.i+1}"><option value="">—</option><option ${r.it.expDec==='OK'?'selected':''}>OK</option><option ${r.it.expDec==='NOK'?'selected':''}>NOK</option></select></td>
+    <td class="mono">${esc(r.tess)}</td>
+    <td class="mono">${esc(r.gem)}</td>
+    <td>${r.d?`<b class="${r.d.d==='OK'?'y':'n'}">${r.d.d}</b> <span class="mono">${esc(r.d.code||'')}</span>`:'<span class="hint">analiz yok</span>'}</td>
+    <td>${r.ok==null?'—':r.ok?'<span class="y">Evet</span>':'<span class="n">Hayır</span>'}</td></tr>`).join('')||'<tr><td colspan="8" class="hint">Fotoğraf yükleyip analiz ettikçe satırlar burada oluşur.</td></tr>';
+  $('#acc').innerHTML=['dual','gem','tess'].map(k=>{
+    let n=0,c=0;for(const it of S.items){const e=evaluate(it);const ok=e&&correct(it,e.modes[k]);if(ok!=null){n++;if(ok)c++}}
+    return`<div class="${k===m?'cur':''}"><span class="hint" style="margin:0">${MODE_NAME[k]}${k===m?' (seçili)':''}</span><b>${n?Math.round(c/n*100)+'%':'—'}</b><span>${c} / ${n} doğru</span></div>`}).join('');
+}
+$('#tbl').addEventListener('input',e=>{
+  const tr=e.target.closest('tr');if(!tr||tr.dataset.i==null)return;const it=S.items[+tr.dataset.i];
+  if(e.target.dataset.k==='exp'){setExp(it,e.target.value);tr.querySelector('select').value=it.expDec}
+  if(e.target.dataset.k==='dec'){it.expDec=e.target.value;it.expMan=!!it.expDec}
+  if(it===cur()){$('#exp').value=it.exp;$('#expDec').value=it.expDec;renderResult()}
+  clearTimeout(S.tt);S.tt=setTimeout(()=>{const a=document.activeElement,ai=a&&a.closest('tr')?a.closest('tr').dataset.i:null,ak=a&&a.dataset.k,pos=a&&a.selectionStart;renderTable();if(ai!=null){const n=$(`#tbl tr[data-i="${ai}"] [data-k="${ak}"]`);if(n){n.focus();if(pos!=null&&n.setSelectionRange)n.setSelectionRange(pos,pos)}}},500);
+});
+function tableData(){
+  const R=rows(),head=['No','Fotoğraf','Beklenen','Sistem sonucu','Doğru mu?','Tesseract','Gemini'];
+  const body=R.map(r=>[r.i+1,r.it.name,(r.it.exp?r.it.exp+' → ':'')+(r.it.expDec||'—'),r.d?r.d.d+(r.d.code?' ('+r.d.code+')':''):'—',r.ok==null?'—':r.ok?'Evet':'Hayır',r.tess,r.gem]);
+  return{head,body};
+}
+$('#copyT').onclick=async()=>{
+  const {head,body}=tableData();
+  const html='<table border="1" style="border-collapse:collapse"><tr>'+head.map(h=>`<th>${esc(h)}</th>`).join('')+'</tr>'+body.map(r=>'<tr>'+r.map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
+  const tsv=[head,...body].map(r=>r.join('\t')).join('\n');
+  try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([tsv],{type:'text/plain'})})]);log('Tablo panoya kopyalandı. Word\'e yapıştırabilirsin.','ok')}
+  catch(e){try{await navigator.clipboard.writeText(tsv);log('Tablo düz metin olarak kopyalandı.','ok')}catch(e2){log('Panoya kopyalanamadı: '+e2.message,'err')}}
+};
+$('#csvT').onclick=()=>{
+  const {head,body}=tableData();
+  const csv='﻿'+[head,...body].map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='okt_test_tablosu.csv';document.body.appendChild(a);a.click();a.remove();
+};
+
+/* ---------- olaylar ---------- */
+$('#pick').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('#demo').onclick=demoLabel;
+const dz=$('#drop');
+for(const ev of['dragenter','dragover'])document.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('over')});
+for(const ev of['dragleave','drop'])document.addEventListener(ev,e=>{e.preventDefault();if(ev==='drop'||e.target===document.documentElement)dz.classList.remove('over')});
+document.addEventListener('drop',e=>{if(e.dataTransfer&&e.dataTransfer.files.length)addFiles(e.dataTransfer.files)});
+$('#keyShow').onclick=()=>{const k=$('#key');k.type=k.type==='password'?'text':'password';$('#keyShow').textContent=k.type==='password'?'Göster':'Gizle'};
+for(const id of SET)$('#'+id).addEventListener('change',()=>{saveSet();syncThr();renderThumbs();renderResult();renderTable()});
+$('#pat').addEventListener('input',()=>{for(const it of S.items)if(!it.expMan)setExp(it,it.exp);renderThumbs();renderResult();renderTable()});
+$('#thr').addEventListener('input',syncThr);
+renderTable();
+log('Hazır. Fotoğraf yükle ya da "Deneme etiketi ekle" ile dene.');
+}
+</script>
+</body>
+</html>
